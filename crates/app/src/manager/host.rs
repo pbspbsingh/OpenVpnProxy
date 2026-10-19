@@ -267,6 +267,7 @@ async fn connect_host(
     dns: ovpn_dns::ResolverConfig,
 ) -> Result<HostSession> {
     let config = ClientConfig {
+        request_ipv6: profile.request_ipv6,
         endpoint,
         ca_pem: &profile.ca_pem,
         tls_crypt_key: &profile.tls_crypt_key,

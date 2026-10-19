@@ -332,6 +332,22 @@ mod tests {
     }
 
     #[test]
+    fn ipv6_redirect_requires_an_assigned_address_and_installs_a_default_route() {
+        let push = "PUSH_REPLY,ifconfig 10.8.0.2 10.8.0.1,cipher AES-256-GCM,peer-id 7,redirect-gateway def1 ipv6";
+        assert!(parse_push(push).unwrap().0.ipv6.is_none());
+
+        let assigned = format!("{push},ifconfig-ipv6 2001:db8:1::2/64 2001:db8:1::1");
+        let ipv6 = parse_push(&assigned).unwrap().0.ipv6.unwrap();
+        assert_eq!(ipv6.routes.len(), 1);
+        assert_eq!(ipv6.routes[0].network, Ipv6Addr::UNSPECIFIED);
+        assert_eq!(ipv6.routes[0].prefix_len, 0);
+        assert_eq!(
+            ipv6.routes[0].gateway,
+            "2001:db8:1::1".parse::<Ipv6Addr>().unwrap()
+        );
+    }
+
+    #[test]
     fn decodes_pushed_auth_username_without_exposing_token() {
         let push = "PUSH_REPLY,auth-token opaque,auth-token-user dXNlcg==";
         assert_eq!(

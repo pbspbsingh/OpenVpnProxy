@@ -16,7 +16,7 @@ const IV_PROTOCOL_FLAGS: u32 = 15;
 const IV_NCP_VERSION: u8 = 2;
 const IV_MTU_BYTES: usize = 1500;
 
-pub(super) fn client_km2(username: &str, password: &str) -> Result<Vec<u8>> {
+pub(super) fn client_km2(username: &str, password: &str, request_ipv6: bool) -> Result<Vec<u8>> {
     let mut message = KM2_PREFIX.to_vec();
     let mut random = [0; CLIENT_RANDOM_BYTES];
     getrandom::fill(&mut random).map_err(Error::Randomness)?;
@@ -34,12 +34,14 @@ pub(super) fn client_km2(username: &str, password: &str) -> Result<Vec<u8>> {
     } else {
         "linux"
     };
-    field(
-        &mut message,
-        &format!(
-            "IV_VER=2.6.0\nIV_PLAT={platform}\nIV_PROTO={IV_PROTOCOL_FLAGS}\nIV_NCP={IV_NCP_VERSION}\nIV_CIPHERS=AES-256-GCM\nIV_MTU={IV_MTU_BYTES}\n"
-        ),
-    )?;
+    let mut peer_info = format!(
+        "IV_VER=2.6.0\nIV_PLAT={platform}\nIV_PROTO={IV_PROTOCOL_FLAGS}\nIV_NCP={IV_NCP_VERSION}\nIV_CIPHERS=AES-256-GCM\nIV_MTU={IV_MTU_BYTES}\n"
+    );
+    if request_ipv6 {
+        // Proton VPN uses this peer flag to opt into IPv6 address assignment.
+        peer_info.push_str("UV_IPV6=1\n");
+    }
+    field(&mut message, &peer_info)?;
     random.fill(0);
     Ok(message)
 }
@@ -123,6 +125,39 @@ fn server_km2_len(buffer: &[u8]) -> Result<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv6_request_is_encoded_in_the_peer_info_field() {
+        for request_ipv6 in [true, false] {
+            let message = client_km2("test-user", "test-password", request_ipv6).unwrap();
+            assert_eq!(&message[..KM2_PREFIX.len()], &KM2_PREFIX);
+            let mut offset = KM2_PREFIX.len() + CLIENT_RANDOM_BYTES;
+            let mut fields = Vec::new();
+            for _ in 0..4 {
+                let len = u16::from_be_bytes([message[offset], message[offset + 1]]) as usize;
+                offset += FIELD_LENGTH_BYTES;
+                assert_eq!(message[offset + len - 1], 0);
+                fields.push(std::str::from_utf8(&message[offset..offset + len - 1]).unwrap());
+                offset += len;
+            }
+            assert_eq!(offset, message.len());
+            assert_eq!(fields[1], "test-user");
+            assert_eq!(fields[2], "test-password");
+            let peer_info = fields[3];
+            assert_eq!(
+                peer_info
+                    .lines()
+                    .filter(|line| *line == "UV_IPV6=1")
+                    .count(),
+                usize::from(request_ipv6)
+            );
+            assert!(
+                peer_info
+                    .lines()
+                    .any(|line| line == "IV_CIPHERS=AES-256-GCM")
+            );
+        }
+    }
 
     #[test]
     fn server_km2_waits_for_complete_fields() {

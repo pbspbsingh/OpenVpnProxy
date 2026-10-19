@@ -39,6 +39,8 @@ pub enum ProfileError {
     InvalidHandshakeWindow,
     #[error("tran-window requires one nonnegative number of seconds")]
     InvalidTransitionWindow,
+    #[error("setenv UV_IPV6 requires exactly 0 or 1")]
+    InvalidIpv6Request,
     #[error("unterminated inline profile block")]
     UnterminatedBlock,
     #[error("profile has no remote")]
@@ -73,6 +75,8 @@ pub struct Profile {
     pub tls_crypt_key: [u8; TLS_CRYPT_KEY_BYTES],
     pub needs_credentials: bool,
     pub block_ipv6: bool,
+    /// Request IPv6 settings from servers supporting the UV_IPV6 peer flag.
+    pub request_ipv6: bool,
     pub require_server_certificate_purpose: bool,
     pub tls_version_min: TlsVersion,
     pub tls_version_max: TlsVersion,
@@ -89,6 +93,7 @@ impl Profile {
         let mut remotes = Vec::new();
         let mut needs_credentials = false;
         let mut block_ipv6 = false;
+        let mut request_ipv6 = true;
         let mut require_server_certificate_purpose = false;
         let mut tls_version_min = TlsVersion::V1_2;
         let mut tls_version_max = TlsVersion::V1_3;
@@ -264,10 +269,16 @@ impl Profile {
                     | "up-restart"
                     | "route-delay",
                 ) => {}
-                Some("setenv")
-                    if words.next() == Some("CLIENT_CERT")
-                        && words.next() == Some("0")
-                        && words.next().is_none() => {}
+                // Peer information is always sent by this userspace client.
+                Some("push-peer-info") if words.next().is_none() => {}
+                Some("setenv") => match (words.next(), words.next(), words.next()) {
+                    (Some("CLIENT_CERT"), Some("0"), None) => {}
+                    (Some("UV_IPV6"), Some(value @ ("0" | "1")), None) => {
+                        request_ipv6 = value == "1";
+                    }
+                    (Some("UV_IPV6"), _, _) => return Err(ProfileError::InvalidIpv6Request),
+                    _ => return Err(ProfileError::UnsupportedDirective("setenv".into())),
+                },
                 Some(directive) => {
                     return Err(ProfileError::UnsupportedDirective(directive.into()));
                 }
@@ -315,6 +326,7 @@ impl Profile {
             tls_crypt_key: key,
             needs_credentials,
             block_ipv6,
+            request_ipv6: request_ipv6 && !block_ipv6,
             require_server_certificate_purpose,
             tls_version_min,
             tls_version_max,
@@ -356,6 +368,40 @@ mod tests {
     #[test]
     fn rejects_unsupported_transport() {
         assert!(Profile::parse("proto tcp\nremote host 443").is_err());
+    }
+
+    #[test]
+    fn ipv6_request_defaults_on_and_honors_profile_policy() {
+        for (directives, expected) in [
+            ("", true),
+            ("push-peer-info\nsetenv UV_IPV6 1", true),
+            ("setenv UV_IPV6 0", false),
+            ("setenv UV_IPV6 0\nsetenv UV_IPV6 1", true),
+            ("block-ipv6", false),
+            ("block-ipv6\nsetenv UV_IPV6 1", false),
+            ("setenv UV_IPV6 1\nblock-ipv6", false),
+        ] {
+            let profile = Profile::parse(&profile_text(directives)).unwrap();
+            assert_eq!(profile.request_ipv6, expected, "{directives}");
+        }
+    }
+
+    #[test]
+    fn malformed_ipv6_peer_settings_fail_closed() {
+        for directive in [
+            "setenv UV_IPV6",
+            "setenv UV_IPV6 2",
+            "setenv UV_IPV6 1 extra",
+        ] {
+            assert!(matches!(
+                Profile::parse(&profile_text(directive)),
+                Err(ProfileError::InvalidIpv6Request)
+            ));
+        }
+        assert!(matches!(
+            Profile::parse(&profile_text("push-peer-info extra")),
+            Err(ProfileError::UnsupportedDirective(_))
+        ));
     }
 
     #[test]

@@ -25,6 +25,7 @@ const PEER_KEY_GRACE: Duration = Duration::from_secs(5);
 /// Credentials and profile settings needed to open an OpenVPN session.
 pub struct ClientConfig<'a> {
     pub endpoint: SocketAddr,
+    pub request_ipv6: bool,
     pub ca_pem: &'a str,
     pub tls_crypt_key: &'a [u8; crate::protocol::STATIC_KEY_BYTES],
     pub require_server_certificate_purpose: bool,
@@ -82,6 +83,7 @@ pub struct Session {
     password: String,
     auth_token: Option<String>,
     auth_token_user: Option<String>,
+    request_ipv6: bool,
     config: SessionConfig,
     ping_interval: Duration,
     restart_interval: Duration,
@@ -139,8 +141,11 @@ impl Session {
         tracing::debug!(timeout = ?profile.handshake_window, "OpenVPN TLS handshake starting");
         link.handshake(profile.handshake_window).await?;
         tracing::debug!("OpenVPN TLS handshake completed");
-        tracing::debug!("exchanging OpenVPN key method 2 messages");
-        let mut km2 = client_km2(username, password)?;
+        tracing::debug!(
+            request_ipv6 = profile.request_ipv6,
+            "exchanging OpenVPN key method 2 messages"
+        );
+        let mut km2 = client_km2(username, password, profile.request_ipv6)?;
         let send_result = link.write_app(&km2).await;
         km2.fill(0);
         send_result?;
@@ -150,6 +155,13 @@ impl Session {
         let push = read_push(&mut link).await?;
         tracing::debug!("OpenVPN tunnel settings received");
         let (tunnel, peer_id, ping_interval, restart_interval) = parse_push(&push)?;
+        tracing::info!(
+            request_ipv6 = profile.request_ipv6,
+            ipv6_local = ?tunnel.ipv6.as_ref().map(|ipv6| ipv6.local),
+            ipv6_prefix_len = ?tunnel.ipv6.as_ref().map(|ipv6| ipv6.prefix_len),
+            ipv6_routes = tunnel.ipv6.as_ref().map_or(0, |ipv6| ipv6.routes.len()),
+            "OpenVPN IPv6 negotiation completed"
+        );
         let pushed_auth = pushed_auth_token(&push)?;
         tracing::debug!(peer_id, local = %tunnel.local, gateway = %tunnel.gateway, mtu = tunnel.mtu, dns_servers = tunnel.dns.len(), ipv6_routes = tunnel.ipv6.as_ref().map_or(0, |ipv6| ipv6.routes.len()), ?ping_interval, ?restart_interval, "OpenVPN server settings accepted");
         let mut key = [0; DATA_KEY_MATERIAL_BYTES];
@@ -174,6 +186,7 @@ impl Session {
             password: password.to_owned(),
             auth_token: pushed_auth.as_ref().map(|(token, _)| token.clone()),
             auth_token_user: pushed_auth.and_then(|(_, user)| user),
+            request_ipv6: profile.request_ipv6,
             config: SessionConfig { tunnel },
             ping_interval,
             restart_interval,
@@ -319,6 +332,7 @@ impl Session {
                 let mut km2 = client_km2(
                     self.auth_token_user.as_deref().unwrap_or(&self.username),
                     self.auth_token.as_deref().unwrap_or(&self.password),
+                    self.request_ipv6,
                 )?;
                 let sent = next.write_app(&km2).await;
                 km2.fill(0);

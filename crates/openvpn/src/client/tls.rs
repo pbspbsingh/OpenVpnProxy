@@ -190,6 +190,7 @@ mod tests {
             (TlsVersion::V1_2, TlsVersion::V1_2, vec![0x0303]),
         ] {
             let profile = ClientConfig {
+                request_ipv6: true,
                 endpoint: "127.0.0.1:1194".parse().unwrap(),
                 ca_pem: "",
                 tls_crypt_key: &[0; 256],

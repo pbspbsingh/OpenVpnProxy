@@ -1,5 +1,5 @@
-import Alpine from "https://cdn.jsdelivr.net/npm/alpinejs@3.17.4/dist/module.esm.min.js";
-import "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js";
+import Alpine from "./vendor/alpinejs/module.esm.min.js";
+import "./vendor/chart.js/chart.umd.min.js";
 import { dashboardStore } from "./dashboard.js";
 import { shell } from "./components/shell.js";
 import { overview } from "./components/overview.js";

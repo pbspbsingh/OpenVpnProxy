@@ -100,6 +100,8 @@ class DevTools:
                 self.errors.append(details)
             elif event == "Network.requestWillBeSent":
                 self.requests.append(details["request"]["url"])
+            elif event == "Network.webSocketCreated":
+                self.requests.append(details["url"])
             elif event == "Network.loadingFailed" and not details.get("canceled"):
                 self.errors.append(details)
 
@@ -216,7 +218,7 @@ def exercise(cdp, url):
     cdp.wait("[...document.querySelectorAll('#log-rows .log-level')].every(n => n.textContent === 'ERROR') && document.querySelectorAll('#log-rows .log-row').length > 1000")
     # Live WARN events are filtered out; they must not republish the unchanged list.
     cdp.evaluate("""(async () => {
-        const { default: Alpine } = await import('https://cdn.jsdelivr.net/npm/alpinejs@3.17.4/dist/module.esm.min.js');
+        const { default: Alpine } = await import('/vendor/alpinejs/module.esm.min.js');
         window.filteredLogs = Alpine.$data(document.querySelector('#logs'));
         window.savedRows = filteredLogs.rows;
         window.savedBuffered = filteredLogs.buffered;
@@ -278,18 +280,18 @@ def exercise(cdp, url):
     check(cdp, "document.documentElement.scrollWidth <= 390")
     cdp.wait("testSockets.every(s => s.readyState === 3)")
     check(cdp, """(async () => {
-        const { default: Alpine } = await import('https://cdn.jsdelivr.net/npm/alpinejs@3.17.4/dist/module.esm.min.js');
+        const { default: Alpine } = await import('/vendor/alpinejs/module.esm.min.js');
         Alpine.destroyTree(document.querySelector('.shell'));
         return Object.keys(Chart.instances).length === 0;
     })()""")
     cdp.wait("testSockets.every(s => s.readyState === 3)")
     assert not cdp.errors, cdp.errors
-    external = [request for request in cdp.requests if not request.startswith((url, url.replace('http:', 'ws:')))]
-    allowed = {
-        "https://cdn.jsdelivr.net/npm/alpinejs@3.17.4/dist/module.esm.min.js",
-        "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js",
-    }
-    assert set(external) <= allowed, external
+    local = urlsplit(url)
+    external = [
+        request for request in cdp.requests
+        if urlsplit(request)[:2] not in {(local.scheme, local.netloc), ("ws", local.netloc)}
+    ]
+    assert not external, external
 
 
 def main():
@@ -316,6 +318,7 @@ def main():
                 chrome = subprocess.Popen([
                     args.chrome, "--headless=new", "--disable-gpu", "--disable-dev-shm-usage",
                     "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
+                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                     f"--user-data-dir={profile}", "about:blank",
                 ], stdout=chrome_log, stderr=chrome_log, start_new_session=True)
                 cdp = None

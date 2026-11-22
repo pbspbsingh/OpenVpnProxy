@@ -56,9 +56,6 @@ mod tests {
         ] {
             assert!(html.contains(&format!("id=\"{name}\"")));
         }
-        let script = std::str::from_utf8(get("app.js").unwrap().1).unwrap();
-        assert!(script.contains("https://cdn.jsdelivr.net/npm/alpinejs@"));
-        assert!(script.contains("https://cdn.jsdelivr.net/npm/chart.js@"));
     }
 
     #[test]
@@ -67,6 +64,12 @@ mod tests {
             get("components/hosts.js").unwrap().0,
             "text/javascript; charset=utf-8"
         );
+        for path in [
+            "vendor/alpinejs/module.esm.min.js",
+            "vendor/chart.js/chart.umd.min.js",
+        ] {
+            assert_eq!(get(path).unwrap().0, "text/javascript; charset=utf-8");
+        }
         assert_eq!(get("style.css").unwrap().0, "text/css; charset=utf-8");
         assert_eq!(get("favicon.svg").unwrap().0, "image/svg+xml");
         assert!(get("missing.js").is_none());

@@ -13,13 +13,13 @@ anyhow = "1.0"
 thiserror = "2.0.17"
 
 # OpenVPN packet cryptography and randomness
-aes = "0.8.4"
-aes-gcm = "0.10.3"
+aes = "0.9.4"
+aes-gcm = "0.11.1"
 base64 = "0.22.1"
-ctr = "0.9.2"
-getrandom = "0.3.4"
-hmac = "0.12.1"
-sha2 = "0.10.9"
+ctr = "0.10.1"
+getrandom = "0.4.3"
+hmac = "0.13.0"
+sha2 = "0.11.1"
 
 # OpenVPN TLS and certificate parsing
 rustls = { version = "0.23.45", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }

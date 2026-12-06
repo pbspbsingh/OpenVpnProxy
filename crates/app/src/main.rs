@@ -10,8 +10,12 @@ use std::env;
 use std::io::IsTerminal;
 
 use anyhow::{Context, Result};
+use mimalloc::MiMalloc;
 use ovpn_ui::LogHub;
 use tracing_subscriber::prelude::*;
+
+#[global_allocator]
+static GLOBAL_ALLOCATOR: MiMalloc = MiMalloc;
 
 #[tokio::main]
 async fn main() -> Result<()> {

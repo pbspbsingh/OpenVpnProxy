@@ -1,6 +1,5 @@
 use crate::error::{Error, Result, require};
-use aes_gcm::aead::{AeadInPlace, KeyInit};
-use aes_gcm::{Aes256Gcm, Nonce, Tag};
+use aes_gcm::{AeadInOut, Aes256Gcm, KeyInit, Nonce, Tag};
 
 use crate::protocol::{
     DATA_KEY_MATERIAL_BYTES, DATA_V2_OPCODE, GCM_TAG_BYTES, MAX_KEY_ID, REPLAY_WINDOW_BITS,
@@ -96,10 +95,10 @@ impl DataChannel {
         wire.extend_from_slice(plain);
         let tag = self
             .send
-            .encrypt_in_place_detached(
-                Nonce::from_slice(&nonce),
+            .encrypt_inout_detached(
+                &Nonce::from(nonce),
                 &header,
-                &mut wire[payload_start..],
+                (&mut wire[payload_start..]).into(),
             )
             .map_err(|_| Error::Crypto)?;
         wire[DATA_HEADER_BYTES..payload_start].copy_from_slice(&tag);
@@ -134,13 +133,10 @@ impl DataChannel {
         nonce[4..].copy_from_slice(&self.recv_iv);
         let payload_start = DATA_HEADER_BYTES + GCM_TAG_BYTES;
         let (header, payload) = wire.split_at_mut(payload_start);
+        let (header, tag) = header.split_at(DATA_HEADER_BYTES);
+        let tag = <&Tag>::try_from(tag).map_err(|_| Error::Protocol("invalid data packet tag"))?;
         self.recv
-            .decrypt_in_place_detached(
-                Nonce::from_slice(&nonce),
-                &header[..DATA_HEADER_BYTES],
-                payload,
-                Tag::from_slice(&header[DATA_HEADER_BYTES..]),
-            )
+            .decrypt_inout_detached(&Nonce::from(nonce), header, payload.into(), tag)
             .map_err(|_| Error::DataAuthenticationFailed)?;
         if id > self.highest_received {
             let shift = id - self.highest_received;
@@ -183,7 +179,7 @@ mod tests {
             nonce[4..].copy_from_slice(&key[64..72]);
             let encrypted = reference
                 .encrypt(
-                    Nonce::from_slice(&nonce),
+                    &Nonce::from(nonce),
                     Payload {
                         msg: &plain,
                         aad: &header,
